@@ -33,103 +33,116 @@
  */
 package fr.paris.lutece.plugins.attachmentrequest.service;
 
-import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+
+import org.eclipse.microprofile.config.inject.ConfigProperty;
 
 import fr.paris.lutece.plugins.sthree.service.file.implementation.S3StorageFileService;
 import fr.paris.lutece.portal.service.file.IFileDownloadUrlService;
 import fr.paris.lutece.portal.service.file.IFileRBACService;
 import fr.paris.lutece.portal.service.file.IFileStoreServiceProvider;
-import fr.paris.lutece.portal.service.spring.SpringContextService;
-import fr.paris.lutece.portal.service.util.AppPropertiesService;
+import fr.paris.lutece.portal.service.util.CdiHelper;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
 
 /**
- * 
- * FileStoreService
- *
+ * S3 file stores of the attachment requests: one store per bucket, built on demand with the S3 settings of plugin-s3
  */
+@ApplicationScoped
 public class FileStoreService
 {
+    /** Bean of plugin-s3 v8 (named s3FileDownloadUrlService in v7) */
+    private static final String DEFAULT_DOWNLOAD_SERVICE = "sthree.s3FileDownloadUrlService";
+    private static final String DEFAULT_RBAC_SERVICE = "defaultFileRBACService";
 
-    //FileStoreService
-    private static FileStoreService _fileStoreService;
-    
-    //Map that will contain the list of File Service Provider
-    private Map<String, IFileStoreServiceProvider> _mapFileStoreProvider;
-    
-    //Initialisation parameters
-    private IFileDownloadUrlService _fileDownloadUrlService = SpringContextService.getBean( "s3FileDownloadUrlService" );
-    private IFileRBACService _fileRBACService = SpringContextService.getBean( "defaultFileRBACService" );
-    private String s3Url = AppPropertiesService.getProperty( "s3Url", "" );
-    private String s3Key = AppPropertiesService.getProperty( "s3Key", "" );
-    private String s3Password = AppPropertiesService.getProperty( "s3Password", "" );
-    private String s3DefaultFilePath = AppPropertiesService.getProperty( "s3DefaultFilePath", "" );
-    private String s3ForcePathStyle = AppPropertiesService.getProperty( "s3ForcePathStyle", "" );
-    private String s3Region = AppPropertiesService.getProperty( "s3Region", "" );
-    private String s3ChecksumAlgorithm = AppPropertiesService.getProperty( "s3ChecksumAlgorithm", "" );
-    private String s3ProxyHost = AppPropertiesService.getProperty( "s3ProxyHost", "" );
-    private String s3ProxyUsername = AppPropertiesService.getProperty( "s3ProxyUsername", "" );
-    private String s3ProxyPassword = AppPropertiesService.getProperty( "s3ProxyPassword", "" );
-    private String s3RequestTimeout = AppPropertiesService.getProperty( "s3RequestTimeout", "" );
-    private String s3ConnectionTimeout = AppPropertiesService.getProperty( "s3ConnectionTimeout", "" );
-    
+    private final Map<String, IFileStoreServiceProvider> _mapFileStoreProvider = new ConcurrentHashMap<>( );
+
+    @Inject
+    @ConfigProperty( name = "attachment-request.s3.downloadService", defaultValue = DEFAULT_DOWNLOAD_SERVICE )
+    private String _strDownloadServiceName;
+
+    @Inject
+    @ConfigProperty( name = "attachment-request.s3.rbacService", defaultValue = DEFAULT_RBAC_SERVICE )
+    private String _strRbacServiceName;
+
+    @Inject
+    @ConfigProperty( name = "s3Url" )
+    private Optional<String> _s3Url;
+
+    @Inject
+    @ConfigProperty( name = "s3Key" )
+    private Optional<String> _s3Key;
+
+    @Inject
+    @ConfigProperty( name = "s3Password" )
+    private Optional<String> _s3Password;
+
+    @Inject
+    @ConfigProperty( name = "s3DefaultFilePath" )
+    private Optional<String> _s3DefaultFilePath;
+
+    @Inject
+    @ConfigProperty( name = "s3ForcePathStyle" )
+    private Optional<String> _s3ForcePathStyle;
+
+    @Inject
+    @ConfigProperty( name = "s3Region" )
+    private Optional<String> _s3Region;
+
+    @Inject
+    @ConfigProperty( name = "s3ChecksumAlgorithm" )
+    private Optional<String> _s3ChecksumAlgorithm;
+
+    @Inject
+    @ConfigProperty( name = "s3ProxyHost" )
+    private Optional<String> _s3ProxyHost;
+
+    @Inject
+    @ConfigProperty( name = "s3ProxyUsername" )
+    private Optional<String> _s3ProxyUsername;
+
+    @Inject
+    @ConfigProperty( name = "s3ProxyPassword" )
+    private Optional<String> _s3ProxyPassword;
+
+    @Inject
+    @ConfigProperty( name = "s3RequestTimeout" )
+    private Optional<String> _s3RequestTimeout;
+
+    @Inject
+    @ConfigProperty( name = "s3ConnectionTimeout" )
+    private Optional<String> _s3ConnectionTimeout;
+
     /**
-     * 
-     * Get instance
-     */
-    public static FileStoreService getInstance( )
-    {
-        if( _fileStoreService == null )
-        {
-            _fileStoreService = new FileStoreService( );
-        }
-        
-        return _fileStoreService;
-    }    
-    
-    /**
-     * get the FileStoreService provider
-     * 
+     * The file store of a bucket
+     *
      * @param strFileStoreServiceProviderName
-     * @return the current FileStoreService provider
+     *            the bucket
+     * @return the file store
      */
     public IFileStoreServiceProvider getFileStoreServiceProvider( String strFileStoreServiceProviderName )
     {
-        if( _mapFileStoreProvider == null )
-        {
-            _mapFileStoreProvider = new HashMap< >( );
-        }
-        
-        //To respect the bucket format
-        strFileStoreServiceProviderName = strFileStoreServiceProviderName.toLowerCase( );
-        
-        if( _mapFileStoreProvider.get( strFileStoreServiceProviderName ) != null )
-        {
-            return _mapFileStoreProvider.get( strFileStoreServiceProviderName );
-        }
-        else
-        {
-            //New instantiation of S3StorageFileService
-            S3StorageFileService s3StorageFileService = new S3StorageFileService( _fileDownloadUrlService,
-                    _fileRBACService,
-                    s3Url,
-                    strFileStoreServiceProviderName,
-                    s3Key,
-                    s3Password,
-                    s3DefaultFilePath,
-                    s3ForcePathStyle,
-                    s3Region,
-                    s3ChecksumAlgorithm,
-                    s3ProxyHost,
-                    s3ProxyUsername,
-                    s3ProxyPassword,
-                    s3RequestTimeout,
-                    s3ConnectionTimeout );
-            
-            s3StorageFileService.setName( strFileStoreServiceProviderName );           
-           _mapFileStoreProvider.put( strFileStoreServiceProviderName, s3StorageFileService )  ;
-           
-           return s3StorageFileService;
-        }
+        return _mapFileStoreProvider.computeIfAbsent( strFileStoreServiceProviderName.toLowerCase( ), this::createS3StorageFileService );
+    }
+
+    /**
+     * Builds the S3 file store of a bucket
+     *
+     * @param strBucket
+     *            the bucket
+     * @return the file store
+     */
+    private IFileStoreServiceProvider createS3StorageFileService( String strBucket )
+    {
+        S3StorageFileService s3StorageFileService = new S3StorageFileService( CdiHelper.getReference( IFileDownloadUrlService.class, _strDownloadServiceName ),
+                CdiHelper.getReference( IFileRBACService.class, _strRbacServiceName ), _s3Url.orElse( "" ), strBucket, _s3Key.orElse( "" ),
+                _s3Password.orElse( "" ), _s3DefaultFilePath.orElse( "" ), _s3ForcePathStyle.orElse( "" ), _s3Region.orElse( "" ),
+                _s3ChecksumAlgorithm.orElse( "" ), _s3ProxyHost.orElse( "" ), _s3ProxyUsername.orElse( "" ), _s3ProxyPassword.orElse( "" ),
+                _s3RequestTimeout.orElse( "" ), _s3ConnectionTimeout.orElse( "" ) );
+        s3StorageFileService.setName( strBucket );
+
+        return s3StorageFileService;
     }
 }

@@ -34,7 +34,7 @@
  
 package fr.paris.lutece.plugins.attachmentrequest.business;
 
-import fr.paris.lutece.portal.service.spring.SpringContextService;
+import jakarta.enterprise.inject.spi.CDI;
 import java.util.List;
 
 /**
@@ -46,7 +46,7 @@ public final class AttachmentRequestHome
 
     // Static variable pointed at the DAO instance
 
-    private static IAttachmentRequestDAO _dao = SpringContextService.getBean( "attachment-request.attachmentRequestDao" );
+    private static IAttachmentRequestDAO _dao = CDI.current( ).select( IAttachmentRequestDAO.class ).get( );
 
 
     /**

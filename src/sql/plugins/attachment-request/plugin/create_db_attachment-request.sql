@@ -1,3 +1,7 @@
+-- liquibase formatted sql
+-- changeset attachment-request:create_db_attachment-request.sql
+-- preconditions onFail:MARK_RAN onError:WARN
+-- precondition-sql-check expectedResult:0 SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=database() AND table_name='attachment_request'
 --
 -- Structure for table attachment_request
 --

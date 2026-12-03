@@ -187,27 +187,27 @@ public class AttachmentRequestUtils
         
         if( StringUtils.isEmpty( identityFormDto.getGender( ) ) )
         {
-            errors.put( AttachmentRequestConstants.ATTRIBUTE_KEY_GENDER, getMessageError( AttachmentRequestConstants.PREFIX_KEY_ERROR_MESSAGE + AttachmentRequestConstants.ATTRIBUTE_DB_IDENTITY_GENDER ) );
+            errors.put( AttachmentRequestConstants.ATTRIBUTE_KEY_GENDER, getMessageError( "attachmentrequest.pj_certification_form.error.message.gender" ) );
         }
         if( StringUtils.isEmpty( identityFormDto.getLastName( ) ) )
         {
-            errors.put( AttachmentRequestConstants.ATTRIBUTE_KEY_LAST_NAME, getMessageError( AttachmentRequestConstants.PREFIX_KEY_ERROR_MESSAGE + AttachmentRequestConstants.ATTRIBUTE_DB_IDENTITY_LAST_NAME ) );
+            errors.put( AttachmentRequestConstants.ATTRIBUTE_KEY_LAST_NAME, getMessageError( "attachmentrequest.pj_certification_form.error.message.family_name" ) );
         }
         if( StringUtils.isEmpty( identityFormDto.getFirstname( ) ) )
         {
-            errors.put( AttachmentRequestConstants.ATTRIBUTE_KEY_FIRSTNAME, getMessageError( AttachmentRequestConstants.PREFIX_KEY_ERROR_MESSAGE + AttachmentRequestConstants.ATTRIBUTE_DB_IDENTITY_FIRSTNAME ) );
+            errors.put( AttachmentRequestConstants.ATTRIBUTE_KEY_FIRSTNAME, getMessageError( "attachmentrequest.pj_certification_form.error.message.first_name" ) );
         }
         if( StringUtils.isEmpty( identityFormDto.getBirthdate( ) ) )
         {
-            errors.put( AttachmentRequestConstants.ATTRIBUTE_KEY_BIRTHDATE, getMessageError( AttachmentRequestConstants.PREFIX_KEY_ERROR_MESSAGE + AttachmentRequestConstants.ATTRIBUTE_DB_IDENTITY_BIRTHDATE ) );
+            errors.put( AttachmentRequestConstants.ATTRIBUTE_KEY_BIRTHDATE, getMessageError( "attachmentrequest.pj_certification_form.error.message.birthdate" ) );
         }
         if( StringUtils.isEmpty( identityFormDto.getBirthcountry( ) ) )
         {
-            errors.put( AttachmentRequestConstants.ATTRIBUTE_KEY_BIRTHCOUNTRY, getMessageError( AttachmentRequestConstants.PREFIX_KEY_ERROR_MESSAGE + AttachmentRequestConstants.ATTRIBUTE_DB_IDENTITY_BIRTHCOUNTRY ) );
+            errors.put( AttachmentRequestConstants.ATTRIBUTE_KEY_BIRTHCOUNTRY, getMessageError( "attachmentrequest.pj_certification_form.error.message.birthcountry" ) );
         }
         if( StringUtils.isEmpty( identityFormDto.getBirthplace( ) ) )
         {
-            errors.put( AttachmentRequestConstants.ATTRIBUTE_KEY_BIRTHPLACE, getMessageError( AttachmentRequestConstants.PREFIX_KEY_ERROR_MESSAGE + AttachmentRequestConstants.ATTRIBUTE_DB_IDENTITY_BIRTHPLACE ) );
+            errors.put( AttachmentRequestConstants.ATTRIBUTE_KEY_BIRTHPLACE, getMessageError( "attachmentrequest.pj_certification_form.error.message.birthplace" ) );
         }    
         
         return errors;

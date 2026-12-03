@@ -41,7 +41,7 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 import org.apache.commons.collections.CollectionUtils;
-import org.apache.commons.lang.StringUtils;
+import org.apache.commons.lang3.StringUtils;
 import org.json.simple.JSONArray;
 import org.json.simple.JSONObject;
 
@@ -52,6 +52,7 @@ import fr.paris.lutece.portal.service.daemon.Daemon;
 import fr.paris.lutece.portal.service.file.FileService;
 import fr.paris.lutece.portal.service.file.IFileStoreServiceProvider;
 import fr.paris.lutece.portal.service.util.AppLogService;
+import jakarta.enterprise.inject.spi.CDI;
 
 /**
  * 
@@ -140,9 +141,9 @@ public class AttachmentRequestDaemon extends Daemon
       String strCustomerId = listAttachmentRequest.get( 0 ).getCustomerId( );
         
       //FileStoreServiceProvider
-      IFileStoreServiceProvider fileStoreService = FileStoreService
-              .getInstance( )
+      IFileStoreServiceProvider fileStoreService = CDI.current( ).select( FileStoreService.class ).get( )
               .getFileStoreServiceProvider( strProviderName );
+      IFileStoreServiceProvider defaultFileStore = CDI.current( ).select( FileService.class ).get( ).getFileStoreServiceProvider( );
       
       //Metadata task
       Map<String,String> metadata = new HashMap<>( );
@@ -159,7 +160,7 @@ public class AttachmentRequestDaemon extends Daemon
       {
           try
           { 
-              File file = FileService.getInstance( ).getFileStoreServiceProvider( ).getFile( String.valueOf( attachmentRequest.getIdFile( ) ) );
+              File file = defaultFileStore.getFile( String.valueOf( attachmentRequest.getIdFile( ) ) );
               if( file != null)
               {
                   //Transfert to S3
@@ -172,7 +173,7 @@ public class AttachmentRequestDaemon extends Daemon
                   jsonFiles.add( jsonFile );
                   
                   //Deleting file information and database file
-                  FileService.getInstance( ).getFileStoreServiceProvider( ).delete( String.valueOf(  attachmentRequest.getIdFile( ) ) );
+                  defaultFileStore.delete( String.valueOf(  attachmentRequest.getIdFile( ) ) );
                   AttachmentRequestService.removeAttachmentRequest( attachmentRequest.getId( ) );
                   
                   //Counter
@@ -181,7 +182,7 @@ public class AttachmentRequestDaemon extends Daemon
           }
           catch (Exception e)
           {
-              AppLogService.error( "An error occurred while transferring the id file {} to S3.", attachmentRequest.getIdFile( ), e.getMessage( )  );
+              AppLogService.error( "An error occurred while transferring the id file {} to S3.", attachmentRequest.getIdFile( ), e );
           }
       }
       
