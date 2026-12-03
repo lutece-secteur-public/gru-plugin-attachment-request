@@ -37,15 +37,13 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import javax.servlet.http.HttpServletRequest;
-
 import org.apache.commons.collections.CollectionUtils;
-import org.apache.commons.fileupload.FileItem;
 import org.apache.commons.lang3.StringUtils;
+import org.eclipse.microprofile.config.inject.ConfigProperty;
 
-import fr.paris.lutece.plugins.asynchronousupload.service.IAsyncUploadHandler;
 import fr.paris.lutece.plugins.attachmentrequest.business.AttachmentRequest;
 import fr.paris.lutece.plugins.attachmentrequest.business.IdentityFormDTO;
+import fr.paris.lutece.plugins.attachmentrequest.service.AttachmentRequestAsynchronousUploadHandler;
 import fr.paris.lutece.plugins.attachmentrequest.service.AttachmentRequestService;
 import fr.paris.lutece.plugins.attachmentrequest.service.listener.IAttachmentRequestListener;
 import fr.paris.lutece.plugins.attachmentrequest.util.AttachmentRequestConstants;
@@ -54,375 +52,386 @@ import fr.paris.lutece.plugins.identitystore.v3.web.rs.dto.common.IdentityDto;
 import fr.paris.lutece.plugins.identitystore.v3.web.rs.dto.contract.ServiceContractSearchResponse;
 import fr.paris.lutece.plugins.identitystore.v3.web.rs.dto.task.IdentityTaskDto;
 import fr.paris.lutece.plugins.verifybackurl.service.AuthorizedUrlService;
-import fr.paris.lutece.portal.service.admin.AccessDeniedException;
 import fr.paris.lutece.portal.service.file.FileService;
 import fr.paris.lutece.portal.service.file.FileServiceException;
 import fr.paris.lutece.portal.service.i18n.I18nService;
 import fr.paris.lutece.portal.service.security.LuteceUser;
-import fr.paris.lutece.portal.service.security.SecurityTokenService;
 import fr.paris.lutece.portal.service.security.UserNotSignedException;
-import fr.paris.lutece.portal.service.spring.SpringContextService;
-import fr.paris.lutece.portal.service.util.AppException;
+import fr.paris.lutece.portal.service.upload.MultipartItem;
 import fr.paris.lutece.portal.service.util.AppLogService;
-import fr.paris.lutece.portal.service.util.AppPropertiesService;
 import fr.paris.lutece.portal.util.mvc.commons.annotations.Action;
 import fr.paris.lutece.portal.util.mvc.commons.annotations.View;
 import fr.paris.lutece.portal.util.mvc.xpage.MVCApplication;
 import fr.paris.lutece.portal.util.mvc.xpage.annotations.Controller;
+import fr.paris.lutece.portal.web.cdi.mvc.Models;
 import fr.paris.lutece.portal.web.xpages.XPage;
 import fr.paris.lutece.util.ReferenceItem;
 import fr.paris.lutece.util.ReferenceList;
+import jakarta.enterprise.context.SessionScoped;
+import jakarta.enterprise.inject.Instance;
+import jakarta.inject.Inject;
+import jakarta.inject.Named;
+import jakarta.servlet.http.HttpServletRequest;
 
 /**
- * 
- * AttachmentRequestXPage
- *
+ * Certification of the identity by attachments (identity documents): the form, the request in progress and the
+ * confirmation. The application code of the calling service is kept in the session between the views and the action.
  */
-@Controller( xpageName = "attachmentrequest", pageTitleI18nKey = "attachment-request.xpage.attachmentrequest.pageTitle", pagePathI18nKey = "attachment-request.xpage.attachmentrequest.pagePathLabel" )
+@SessionScoped
+@Named( "attachment-request.xpage." + AttachmentRequestXPage.XPAGE_NAME )
+@Controller( xpageName = AttachmentRequestXPage.XPAGE_NAME, pageTitleI18nKey = "attachmentrequest.xpage.attachmentrequest.pageTitle", pagePathI18nKey = "attachmentrequest.xpage.attachmentrequest.pagePathLabel", securityTokenEnabled = true )
 public class AttachmentRequestXPage extends MVCApplication
 {
+    public static final String XPAGE_NAME = "attachmentrequest";
+
+    private static final long serialVersionUID = 7316503936900721541L;
+
+    // Views
+    private static final String VIEW_ATTACHMENT_REQUEST = "formAttachmentRequest";
+    private static final String VIEW_SUCCESS_ATTACHMENT_REQUEST = "successAttachmentRequest";
+    private static final String VIEW_IN_PROGRESS_ATTACHMENT_REQUEST = "inProgressAttachmentRequest";
+
+    // Actions
+    private static final String ACTION_ATTACHMENT_REQUEST = "doAttachmentRequest";
+
+    // Templates
+    private static final String TEMPLATE_ATTACHMENT_REQUEST_FORM = "skin/plugins/attachment-request/attachment_request_form.html";
+    private static final String TEMPLATE_ATTACHMENT_REQUEST_SUCCESS = "skin/plugins/attachment-request/attachment_request_success.html";
+    private static final String TEMPLATE_ATTACHMENT_REQUEST_IN_PROGRESS = "skin/plugins/attachment-request/attachment_request_in_progress.html";
+    private static final String TEMPLATE_ATTACHMENT_REQUEST_UNAUTHORIZED = "skin/plugins/attachment-request/attachment_request_unauthorized.html";
+
+    // Marks
+    private static final String MARK_GENDER_LIST = "genderlist";
+    private static final String MARK_IDENTITY = "identity";
+    private static final String MARK_SERVICE_URL = "serviceUrl";
+    private static final String MARK_DATE_ATTACHEMENT_REQUEST = "dateAttachmentRequest";
+    private static final String MARK_HANDLER = "handler";
+    private static final String MARK_LIST_FILES = "listFiles";
+    private static final String MARK_CAN_SHOW_USERDATA_FORM = "canShowUserDataForm";
+    private static final String MARK_CUSTOMER_ID = "customerId";
+
+    // Parameters
+    private static final String PARAMETER_CODE_APP = "appCode";
+    private static final String PARAMETER_ATTACHMENTS = "attachments";
+
+    private static final String ERROR_ATTACHMENTS = "attachments";
+
+    @Inject
+    private Models _models;
+
+    @Inject
+    private Instance<IAttachmentRequestListener> _listeners;
+
+    @Inject
+    private AttachmentRequestAsynchronousUploadHandler _handler;
+
+    @Inject
+    private FileService _fileService;
+
+    @Inject
+    private AuthorizedUrlService _authorizedUrlService;
+
+    @Inject
+    @ConfigProperty( name = "attachment-request.application.listref.gender" )
+    private String _strGenderList;
+
+    @Inject
+    @ConfigProperty( name = "attachment-request.bucket.prefix" )
+    private String _strBucketPrefix;
+
+    private String _strAppCode;
 
     /**
-     * 
-     */
-    private static final long          serialVersionUID                              = 7316503936900721541L;
-
-    // VIEW
-    private static final String        VIEW_ATTACHMENT_REQUEST                       = "formAttachmentRequest";
-    private static final String        VIEW_SUCCESS_ATTACHMENT_REQUEST               = "successAttachmentRequest";
-    private static final String        VIEW_IN_PROGRESS_ATTACHMENT_REQUEST           = "inProgressAttachmentRequest";
-
-    // ACTION
-    private static final String        ACTION_ATTACHMENT_REQUEST                     = "doAttachmentRequest";
-
-    // TEMPLATE
-    private static final String        TEMPLATE_ATTACHMENT_REQUEST_FORM              = "skin/plugins/attachment-request/attachment_request_form.html";
-    private static final String        TEMPLATE_ATTACHMENT_REQUEST_SUCCESS           = "skin/plugins/attachment-request/attachment_request_success.html";
-    private static final String        TEMPLATE_ATTACHMENT_REQUEST_IN_PROGRESS       = "skin/plugins/attachment-request/attachment_request_in_progress.html";
-    private static final String        TEMPLATE_ATTACHMENT_REQUEST_UNAUTHORIZED      = "skin/plugins/attachment-request/attachment_request_unauthorized.html";
-
-    // MARK
-    private static final String        MARK_GENDER_LIST                              = "genderlist";
-    private static final String        MARK_IDENTITY                                 = "identity";
-    private static final String        MARK_SERVICE_URL                              = "serviceUrl";
-    private static final String        MARK_DATE_ATTACHEMENT_REQUEST                 = "dateAttachmentRequest";
-    private static final String        MARK_HANDLER                                  = "handler";
-    private static final String        MARK_LIST_FILES                               = "listFiles";
-    private static final String        MARK_CAN_SHOW_USERDATA_FORM                   = "canShowUserDataForm";
-    private static final String        MARK_CUSTOMER_ID                              = "customerId";
-
-    // PARAMETER
-    private static final String        PARAMETER_CODE_APP                            = "appCode";
-    private static final String        PARAMETER_ATTACHMENTS                         = "attachments";
-
-    // PROPERTY
-    private static final String        PROPERTY_KEY_GENDER_LIST                      = AppPropertiesService.getProperty( "attachment-request.application.listref.gender" );
-    private static final String        PROPERTY_BUCKET_PREFIX                        = AppPropertiesService.getProperty( "attachment-request.bucket.prefix" );
-    private static final String        MESSAGE_ERROR_TOKEN                           = "Invalid Security Token";
-    
-    private static final String        ERROR_ATTACHMENTS                             = "attachments";
-
-    private String                     _strAppCode                                   = null;
-    private List<IAttachmentRequestListener> _listPjCertifierListener                = SpringContextService.getBeansOfType( IAttachmentRequestListener.class );
-    private IAsyncUploadHandler        _handler                                      = SpringContextService.getBean( "attachment-request.attachmentRequestAsynchronousUploadHandler" );
-
-    /**
-     * View of the attached certification form
+     * The form of the attachment request
+     *
      * @param request
-     * @return XPage
+     *            the request
+     * @return the page
      * @throws UserNotSignedException
+     *             if no user is signed in
      */
-    @View( VIEW_ATTACHMENT_REQUEST )
+    @View( value = VIEW_ATTACHMENT_REQUEST, defaultView = true, securityTokenAction = ACTION_ATTACHMENT_REQUEST )
     public XPage getCertificationAttachment( HttpServletRequest request ) throws UserNotSignedException
     {
-        Map<String, Object> model = getModel( );
         IdentityFormDTO identityFormDTO = new IdentityFormDTO( );
         String strAppCode = request.getParameter( PARAMETER_CODE_APP );
-        
-        if( _strAppCode == null || ( StringUtils.isNotEmpty( strAppCode ) && !strAppCode.equals( _strAppCode ) ) )
+
+        if ( _strAppCode == null || ( StringUtils.isNotEmpty( strAppCode ) && !strAppCode.equals( _strAppCode ) ) )
         {
             _strAppCode = strAppCode;
         }
 
         LuteceUser luteceUser = getAuthenticatedUser( request );
+        IdentityDto identityDto = AttachmentRequestService.getIdentityByGuid( luteceUser.getName( ) );
 
-        try
+        // No identity found (or the identity store unreachable): refused, as the action does
+        if ( identityDto == null || !AttachmentRequestUtils.canProcessAttachmentRequest( identityDto, _strAppCode ) )
         {
-            IdentityDto identityDto = AttachmentRequestService.getIdentityByGuid( luteceUser.getName( ) );
-            
-            //Block if unable to complete attachment request
-            if( !AttachmentRequestUtils.canProcessAttachmentRequest( identityDto, _strAppCode ) )
-            {
-                return getXPage( TEMPLATE_ATTACHMENT_REQUEST_UNAUTHORIZED, getLocale( request ) );
-            }
-            
-            //If a task already exists then redirect the user
-            if ( identityDto != null && ( AttachmentRequestService.getIdentityTaskInProgress ( identityDto.getCustomerId( ) ) != null
-                    || !AttachmentRequestService.getListAttachmentRequestByCuid( identityDto.getCustomerId( ) ).isEmpty( ) ) )
-            {
-                return redirectView( request, VIEW_IN_PROGRESS_ATTACHMENT_REQUEST );
-            }
-            
-            
-            identityFormDTO = AttachmentRequestUtils.convertToIdentityFormDTO( identityDto );
-            model.put( MARK_CAN_SHOW_USERDATA_FORM, AttachmentRequestUtils.canShowUserDataForm( identityDto ) );
-
-        } catch ( AppException e )
-        {
-            AppLogService.error( "An error appear during retreaving Identity information for app_code {} and user guid {} ", _strAppCode, luteceUser.getName( ), e );
+            return getUnauthorizedPage( request );
         }
-        
-        getServiceUrl( request, model );
-        model.put( MARK_HANDLER, _handler );
-        model.put( MARK_LIST_FILES, _handler.getListUploadedFiles( PARAMETER_ATTACHMENTS, request.getSession( ) ) );
-        model.put( MARK_GENDER_LIST, getGenderList( ) );
-        model.put( MARK_IDENTITY, identityFormDTO );
-        model.put( SecurityTokenService.MARK_TOKEN, SecurityTokenService.getInstance( ).getToken( request, ACTION_ATTACHMENT_REQUEST ) );
 
-        return getXPage( TEMPLATE_ATTACHMENT_REQUEST_FORM, getLocale( request ), model );
+        if ( ( AttachmentRequestService.getIdentityTaskInProgress( identityDto.getCustomerId( ) ) != null
+                || !AttachmentRequestService.getListAttachmentRequestByCuid( identityDto.getCustomerId( ) ).isEmpty( ) ) )
+        {
+            return redirectView( request, VIEW_IN_PROGRESS_ATTACHMENT_REQUEST );
+        }
 
+        identityFormDTO = AttachmentRequestUtils.convertToIdentityFormDTO( identityDto );
+        _models.put( MARK_CAN_SHOW_USERDATA_FORM, AttachmentRequestUtils.canShowUserDataForm( identityDto ) );
+        putServiceUrl( request );
+        _models.put( MARK_HANDLER, _handler );
+        _models.put( MARK_LIST_FILES, _handler.getListUploadedFiles( PARAMETER_ATTACHMENTS, request.getSession( ) ) );
+        _models.put( MARK_GENDER_LIST, getGenderList( ) );
+        _models.put( MARK_IDENTITY, identityFormDTO );
+
+        return getXPage( TEMPLATE_ATTACHMENT_REQUEST_FORM, getLocale( request ) );
     }
 
     /**
-     * Action which allows the filing of the certification request attached
+     * Creates the attachment request: updates the identity when the user may change it, stores the attachments
+     *
      * @param request
-     * @return XPage
-     * @throws AccessDeniedException
+     *            the request
+     * @return the page
      * @throws UserNotSignedException
+     *             if no user is signed in
      */
     @Action( ACTION_ATTACHMENT_REQUEST )
-    public XPage doCertificationAttachment( HttpServletRequest request ) throws AccessDeniedException, UserNotSignedException
+    public XPage doCertificationAttachment( HttpServletRequest request ) throws UserNotSignedException
     {
-        // CSRF Token control
-        if ( !SecurityTokenService.getInstance( ).validate( request, ACTION_ATTACHMENT_REQUEST ) )
-        {
-            throw new AccessDeniedException( MESSAGE_ERROR_TOKEN );
-        }
-
         LuteceUser luteceUser = getAuthenticatedUser( request );
-        
-        //Retrieving form data
         IdentityFormDTO identityFormDTO = new IdentityFormDTO( );
 
         try
         {
-            Map<String, String> hashErrors = new HashMap<>();
-            //Identity data
+            Map<String, String> hashErrors = new HashMap<>( );
             IdentityDto identityDto = AttachmentRequestService.getIdentityByGuid( luteceUser.getName( ) );
+
+            if ( identityDto == null || !AttachmentRequestUtils.canProcessAttachmentRequest( identityDto, _strAppCode ) )
+            {
+                return getUnauthorizedPage( request );
+            }
+
             boolean canShowUserDataForm = AttachmentRequestUtils.canShowUserDataForm( identityDto );
-            
-            if( canShowUserDataForm )
+
+            if ( canShowUserDataForm )
             {
                 populate( identityFormDTO, request );
-        
-                //Checking that the data entered in the form does not contain any errors
-                hashErrors.putAll(AttachmentRequestUtils.checkIdentityForm( identityFormDTO ));
+                hashErrors.putAll( AttachmentRequestUtils.checkIdentityForm( identityFormDTO ) );
             }
-            
-            if( CollectionUtils.isEmpty( _handler.getListUploadedFiles( PARAMETER_ATTACHMENTS, request.getSession( )) ) )
+
+            if ( CollectionUtils.isEmpty( _handler.getListUploadedFiles( PARAMETER_ATTACHMENTS, request.getSession( ) ) ) )
             {
-                hashErrors.put( ERROR_ATTACHMENTS, I18nService.getLocalizedString( AttachmentRequestConstants.MESSAGE_ERROR_ATTACHMENT, request.getLocale( ) ) );
+                hashErrors.put( ERROR_ATTACHMENTS, I18nService.getLocalizedString( AttachmentRequestConstants.MESSAGE_ERROR_ATTACHMENT, getLocale( request ) ) );
             }
-                      
+
             if ( !hashErrors.isEmpty( ) )
             {
-                hashErrors.forEach( ( x, y ) -> addError( y, x ) );
+                hashErrors.forEach( ( strField, strMessage ) -> addError( strMessage, strField ) );
                 return redirectView( request, VIEW_ATTACHMENT_REQUEST );
             }
-            
-            //Block if unable to complete attachment request
-            if( !AttachmentRequestUtils.canProcessAttachmentRequest( identityDto, _strAppCode ) )
-            {
-                return getXPage( TEMPLATE_ATTACHMENT_REQUEST_UNAUTHORIZED, getLocale( request ) );
-            }
-            
-            //Update identity with form information
-            AttachmentRequestUtils.updateIdentityDto( identityDto, identityFormDTO );
-            
-            //If a task already exists then redirect the user
-            if ( AttachmentRequestService.getIdentityTaskInProgress ( identityDto.getCustomerId( ) ) != null 
+
+            if ( AttachmentRequestService.getIdentityTaskInProgress( identityDto.getCustomerId( ) ) != null
                     || !AttachmentRequestService.getListAttachmentRequestByCuid( identityDto.getCustomerId( ) ).isEmpty( ) )
             {
                 return redirectView( request, VIEW_IN_PROGRESS_ATTACHMENT_REQUEST );
             }
-            
-            //Update identity
-            if( canShowUserDataForm )
+
+            if ( canShowUserDataForm )
             {
-                //Check suspicious identity
+                AttachmentRequestUtils.updateIdentityDto( identityDto, identityFormDTO );
+
                 String strUrlSuspiciousIdentity = checkSuspiciousIdentity( request, identityDto );
-                if( StringUtils.isNotEmpty( strUrlSuspiciousIdentity ) )
+
+                if ( StringUtils.isNotEmpty( strUrlSuspiciousIdentity ) )
                 {
                     return redirect( request, strUrlSuspiciousIdentity );
                 }
-                
+
                 AttachmentRequestUtils.keepOnlyModifiedAttributes( identityDto );
-                AttachmentRequestService.updateIdentity( identityDto.getCustomerId( ), identityDto );
+
+                // Nothing changed: no update (the identity store refuses an empty change request)
+                if ( CollectionUtils.isNotEmpty( identityDto.getAttributes( ) ) )
+                {
+                    AttachmentRequestService.updateIdentity( identityDto.getCustomerId( ), identityDto );
+                }
             }
-            
-            //Saving files to S3
+
             storeFiles( request, identityDto.getCustomerId( ) );
-                        
-            //Notify user
             notifyUser( luteceUser.getName( ) );
-
-        } catch ( Exception appEx )
+        }
+        catch( Exception e )
         {
-
-            AppLogService.error( "An error occurred while creating the attachment request for  user guid {} ", luteceUser.getName( ), appEx );
+            AppLogService.error( "An error occurred while creating the attachment request for user guid {} ", luteceUser.getName( ), e );
+            addError( I18nService.getLocalizedString( AttachmentRequestConstants.MESSAGE_ERROR_TECHNICAL, getLocale( request ) ) );
             return redirectView( request, VIEW_ATTACHMENT_REQUEST );
         }
 
         return redirectView( request, VIEW_SUCCESS_ATTACHMENT_REQUEST );
-
     }
 
-
+    /**
+     * The URL of the suspicious identity page a listener gives, empty when no listener finds one
+     *
+     * @param request
+     *            the request
+     * @param identityDto
+     *            the identity
+     * @return the URL
+     */
     private String checkSuspiciousIdentity( HttpServletRequest request, IdentityDto identityDto )
     {
-        if( _listPjCertifierListener != null )
+        for ( IAttachmentRequestListener listener : _listeners )
         {
-            for( IAttachmentRequestListener pjCertifierListener : _listPjCertifierListener )
+            if ( listener.containsSuspiciousIdentities( identityDto ) )
             {
-                if ( pjCertifierListener.containsSuspiciousIdentities( identityDto ) )
-                {
-                    return pjCertifierListener.getUrlSuspiciousIdentity( identityDto, request, _strAppCode );                      
-                }
+                return listener.getUrlSuspiciousIdentity( identityDto, request, _strAppCode );
             }
         }
+
         return StringUtils.EMPTY;
     }
 
     /**
-     * Store files
+     * Stores the uploaded files in the default file store and registers one attachment request per file
+     *
      * @param request
+     *            the request
+     * @param strCustomerId
+     *            the customer id
      * @throws FileServiceException
+     *             if a file cannot be stored
      */
     private void storeFiles( HttpServletRequest request, String strCustomerId ) throws FileServiceException
     {
-        //Retrieving the list of files from asynchronous upload
-        List<FileItem> listFileItems = _handler.getListUploadedFiles( PARAMETER_ATTACHMENTS, request.getSession( ));
-        
-        //Contract Service
-        ServiceContractSearchResponse serviceContractSearchResponse = AttachmentRequestService.getActiveServiceContract( _strAppCode );        
+        List<MultipartItem> listFileItems = _handler.getListUploadedFiles( PARAMETER_ATTACHMENTS, request.getSession( ) );
+        ServiceContractSearchResponse serviceContractSearchResponse = AttachmentRequestService.getActiveServiceContract( _strAppCode );
         String strClientCode = serviceContractSearchResponse.getServiceContract( ).getClientCode( );
-        String strBucket = ( PROPERTY_BUCKET_PREFIX + strClientCode.substring( 0, 3 ) ).toLowerCase( );
-        
-        //Saving files to the database and creating an attachmentRequest occurrence
-        for ( FileItem fileItem : listFileItems )
+        String strBucket = ( _strBucketPrefix + strClientCode.substring( 0, 3 ) ).toLowerCase( );
+
+        for ( MultipartItem fileItem : listFileItems )
         {
-            String idFile = FileService.getInstance( ).getFileStoreServiceProvider( ).storeFileItem( fileItem );            
-            
+            String idFile = _fileService.getFileStoreServiceProvider( ).storeFileItem( fileItem );
             AttachmentRequest attachmentRequest = new AttachmentRequest( );
             attachmentRequest.setCustomerId( strCustomerId );
             attachmentRequest.setIdFile( Integer.parseInt( idFile ) );
             attachmentRequest.setClientCode( strClientCode );
             attachmentRequest.setProviderName( strBucket );
-            
-            AttachmentRequestService.createAttachmentRequest( attachmentRequest );           
+            AttachmentRequestService.createAttachmentRequest( attachmentRequest );
         }
-        
-        //Deleting files in session
+
         _handler.removeSessionFiles( request.getSession( ) );
     }
-    
+
     /**
-     * Notify user by listener
-     * @param demand
+     * Notifies the listeners that the user sent an attachment request
+     *
+     * @param strGuid
+     *            the guid of the user
      */
     private void notifyUser( String strGuid )
     {
-        //NotifyUser by listener
-        if( _listPjCertifierListener != null )
-        {
-            _listPjCertifierListener.forEach( l -> l.notifyUser( strGuid ) );
-        }
+        _listeners.forEach( l -> l.notifyUser( strGuid ) );
     }
-    
 
     /**
-     * View that informs the user that the attachment certification request has been successfully submitted
+     * The confirmation
+     *
      * @param request
-     * @return XPage
+     *            the request
+     * @return the page
      * @throws UserNotSignedException
+     *             if no user is signed in
      */
     @View( VIEW_SUCCESS_ATTACHMENT_REQUEST )
     public XPage getSuccessCertificationAttachment( HttpServletRequest request ) throws UserNotSignedException
     {
-        Map<String, Object> model = getModel( );
-
         getAuthenticatedUser( request );
+        putServiceUrl( request );
 
-        getServiceUrl( request, model );
-
-        return getXPage( TEMPLATE_ATTACHMENT_REQUEST_SUCCESS, getLocale( request ), model );
+        return getXPage( TEMPLATE_ATTACHMENT_REQUEST_SUCCESS, getLocale( request ) );
     }
 
     /**
-     * View that informs the user that an attached certification request already exists
+     * The request in progress
+     *
      * @param request
-     * @return XPage
+     *            the request
+     * @return the page
      * @throws UserNotSignedException
+     *             if no user is signed in
      */
     @View( VIEW_IN_PROGRESS_ATTACHMENT_REQUEST )
     public XPage getInProgressCertificationAttachment( HttpServletRequest request ) throws UserNotSignedException
     {
-        Map<String, Object> model = getModel( );
-
         LuteceUser luteceUser = getAuthenticatedUser( request );
-        
         IdentityDto identityDto = AttachmentRequestService.getIdentityByGuid( luteceUser.getName( ) );
-        
-        if( identityDto != null )
+
+        if ( identityDto != null )
         {
-            IdentityTaskDto identityTaskDto = AttachmentRequestService.getIdentityTaskInProgress ( identityDto.getCustomerId( ) );
-            
-            if( identityTaskDto != null )
+            IdentityTaskDto identityTaskDto = AttachmentRequestService.getIdentityTaskInProgress( identityDto.getCustomerId( ) );
+
+            if ( identityTaskDto != null )
             {
-                model.put( MARK_DATE_ATTACHEMENT_REQUEST, identityTaskDto.getCreationDate( ) );
+                _models.put( MARK_DATE_ATTACHEMENT_REQUEST, identityTaskDto.getCreationDate( ) );
             }
             else
             {
                 List<AttachmentRequest> listAttachmentRequest = AttachmentRequestService.getListAttachmentRequestByCuid( identityDto.getCustomerId( ) );
-                if( !listAttachmentRequest.isEmpty( ) )
+
+                if ( !listAttachmentRequest.isEmpty( ) )
                 {
-                    model.put( MARK_DATE_ATTACHEMENT_REQUEST, listAttachmentRequest.get( 0 ).getDateCreation( ) );
+                    _models.put( MARK_DATE_ATTACHEMENT_REQUEST, listAttachmentRequest.get( 0 ).getDateCreation( ) );
                 }
             }
-            
-            model.put( MARK_CUSTOMER_ID, identityDto.getCustomerId( ) );
-            getServiceUrl( request, model );
+            _models.put( MARK_CUSTOMER_ID, identityDto.getCustomerId( ) );
         }
+        putServiceUrl( request );
 
-        return getXPage( TEMPLATE_ATTACHMENT_REQUEST_IN_PROGRESS, getLocale( request ), model );
+        return getXPage( TEMPLATE_ATTACHMENT_REQUEST_IN_PROGRESS, getLocale( request ) );
     }
 
     /**
-     * Get service url
+     * The page refusing the access
+     *
      * @param request
-     * @param model
+     *            the request
+     * @return the page
      */
-    private void getServiceUrl( HttpServletRequest request, Map<String, Object> model )
+    private XPage getUnauthorizedPage( HttpServletRequest request )
     {
-        String strBackUrl = AuthorizedUrlService.getInstance( ).getServiceBackUrl( request );
+        putServiceUrl( request );
+
+        return getXPage( TEMPLATE_ATTACHMENT_REQUEST_UNAUTHORIZED, getLocale( request ) );
+    }
+
+    /**
+     * Puts the back URL of the calling service in the model
+     *
+     * @param request
+     *            the request
+     */
+    private void putServiceUrl( HttpServletRequest request )
+    {
+        String strBackUrl = _authorizedUrlService.getServiceBackUrl( request );
+
         if ( !StringUtils.isEmpty( strBackUrl ) )
         {
-            model.put( MARK_SERVICE_URL, strBackUrl );
+            _models.put( MARK_SERVICE_URL, strBackUrl );
         }
     }
 
     /**
-     * Get gender list
-     * 
-     * @return list of gender
+     * The genders, from the property attachment-request.application.listref.gender
+     *
+     * @return the list
      */
     private ReferenceList getGenderList( )
     {
         ReferenceList lstGenderList = new ReferenceList( );
-
         int i = 0;
 
-        for ( String sItem : PROPERTY_KEY_GENDER_LIST.split( ";" ) )
+        for ( String sItem : _strGenderList.split( ";" ) )
         {
             ReferenceItem refItm = new ReferenceItem( );
             refItm.setName( sItem );
@@ -433,23 +442,25 @@ public class AttachmentRequestXPage extends MVCApplication
 
         return lstGenderList;
     }
-    
+
     /**
-     * Get authenticated user
+     * The signed in user
+     *
      * @param request
-     * @return authenticated user
+     *            the request
+     * @return the user
      * @throws UserNotSignedException
+     *             if no user is signed in
      */
     private LuteceUser getAuthenticatedUser( HttpServletRequest request ) throws UserNotSignedException
     {
-        //Verification that the user is properly authenticated
         LuteceUser luteceUser = getRegistredUser( request );
 
         if ( luteceUser == null )
         {
             throw new UserNotSignedException( );
         }
+
         return luteceUser;
     }
-
 }

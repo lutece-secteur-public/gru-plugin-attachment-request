@@ -68,7 +68,6 @@ public class AttachmentRequestConstants
     public static final String ATTRIBUTE_KEY_BIRTHPLACE_CODE                        = "birthplace_code";
     public static final String ATTRIBUTE_KEY_BIRTHCOUNTRY_CODE                      = "birthcountry_code";
 
-    public static final String PREFIX_KEY_ERROR_MESSAGE                             = "attachment-request.pj_certification_form.error.message.";
 
     // Propeties
     public static final String PROPERTY_USER_INFO_DISPLAY_MIN_LEVEL                 = "attachment-request.user-info-block.display.min_level";
@@ -77,4 +76,5 @@ public class AttachmentRequestConstants
     public static final String PROPERTY_ACCESS_PROCESS_ATTACHMENT_REQUEST_MAX_LEVEL = "attachment-request.access.process.attachment.request.max_level";
     
     public static final String MESSAGE_ERROR_ATTACHMENT                             = "attachmentrequest.pj_certification_form.error.message.attachment.empty";
+    public static final String MESSAGE_ERROR_TECHNICAL                              = "attachmentrequest.pj_certification_form.error.message.technical";
 }

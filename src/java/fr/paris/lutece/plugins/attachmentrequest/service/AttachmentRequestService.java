@@ -69,10 +69,11 @@ import fr.paris.lutece.plugins.identitystore.v3.web.service.IdentityServiceExten
 import fr.paris.lutece.plugins.identitystore.v3.web.service.ServiceContractService;
 import fr.paris.lutece.plugins.identitystore.web.exception.IdentityStoreException;
 import fr.paris.lutece.portal.service.file.IFileStoreServiceProvider;
-import fr.paris.lutece.portal.service.spring.SpringContextService;
+import fr.paris.lutece.portal.service.util.CdiHelper;
 import fr.paris.lutece.portal.service.util.AppException;
 import fr.paris.lutece.portal.service.util.AppLogService;
 import fr.paris.lutece.portal.service.util.AppPropertiesService;
+import jakarta.enterprise.inject.spi.CDI;
 
 /**
  * 
@@ -88,8 +89,25 @@ public class AttachmentRequestService
     //PROPERTIES
     public static final String             PROPERTY_IDENTITY_CLIENT_CODE  = AppPropertiesService.getProperty( "attachment-request.identitystore.client.code", "MyDashboard" );
 
-    private static IdentityServiceExtended _identityService               = SpringContextService.getBean( BEAN_IDENTITY_STORE_NAME );
-    private static ServiceContractService _serviceContractService         = SpringContextService.getBean( BEAN_SERVICE_CONTRACT_NAME );
+    /**
+     * The identity store service (CDI bean, looked up when first needed: this class may load before the container)
+     *
+     * @return the service
+     */
+    private static IdentityServiceExtended identityService( )
+    {
+        return CdiHelper.getReference( IdentityServiceExtended.class, BEAN_IDENTITY_STORE_NAME );
+    }
+
+    /**
+     * The service contract service (CDI bean, looked up when first needed)
+     *
+     * @return the service
+     */
+    private static ServiceContractService serviceContractService( )
+    {
+        return CdiHelper.getReference( ServiceContractService.class, BEAN_SERVICE_CONTRACT_NAME );
+    }
 
     /**
      * Constructor
@@ -110,7 +128,7 @@ public class AttachmentRequestService
         IdentityDto identity = null;
         try
         {
-            IdentitySearchResponse response = _identityService.getIdentityByConnectionId( strGuid, PROPERTY_IDENTITY_CLIENT_CODE, getRequestAuthor( ) );
+            IdentitySearchResponse response = identityService( ).getIdentityByConnectionId( strGuid, PROPERTY_IDENTITY_CLIENT_CODE, getRequestAuthor( ) );
 
             if ( response != null && !ResponseStatusType.NOT_FOUND.equals( response.getStatus( ).getType( ) ) && response.getIdentities( ) != null && !response.getIdentities( ).isEmpty( ) )
             {
@@ -137,7 +155,7 @@ public class AttachmentRequestService
 
         try
         {
-            IdentityChangeResponse response = _identityService.updateIdentity( strCustomerId, identityChange, PROPERTY_IDENTITY_CLIENT_CODE, getRequestAuthor( ) );
+            IdentityChangeResponse response = identityService( ).updateIdentity( strCustomerId, identityChange, PROPERTY_IDENTITY_CLIENT_CODE, getRequestAuthor( ) );
             if ( response != null && !ResponseStatusType.NOT_FOUND.equals( response.getStatus( ).getType( ) ) )
             {
                 return true;
@@ -159,7 +177,7 @@ public class AttachmentRequestService
     {
         try
         {
-            IdentityTaskSearchResponse identityTaskSearchResponse = _identityService.searchIdentityTasks( request, PROPERTY_IDENTITY_CLIENT_CODE, getRequestAuthor( ) );
+            IdentityTaskSearchResponse identityTaskSearchResponse = identityService( ).searchIdentityTasks( request, PROPERTY_IDENTITY_CLIENT_CODE, getRequestAuthor( ) );
 
             if ( identityTaskSearchResponse.getStatus( ).getHttpCode( ) == 200 && !identityTaskSearchResponse.getTasks( ).isEmpty( ) )
             {
@@ -186,7 +204,7 @@ public class AttachmentRequestService
         try
         {
 
-            IdentityTaskCreateResponse identityTaskCreateResponse = _identityService.createIdentityTask( initIdentityTaskCreateRequest( strCustomerId, metadata ), PROPERTY_IDENTITY_CLIENT_CODE,
+            IdentityTaskCreateResponse identityTaskCreateResponse = identityService( ).createIdentityTask( initIdentityTaskCreateRequest( strCustomerId, metadata ), PROPERTY_IDENTITY_CLIENT_CODE,
                     getRequestAuthor( ) );
 
             if ( identityTaskCreateResponse.getStatus( ).getHttpCode( ) == 200 )
@@ -217,7 +235,7 @@ public class AttachmentRequestService
             IdentityTaskUpdateStatusRequest request = new IdentityTaskUpdateStatusRequest( );
             request.setStatus( statusType );
             
-            IdentityTaskUpdateStatusResponse identityTaskUpdateStatusResponse = _identityService.updateIdentityTaskStatus( strTaskCode, request, PROPERTY_IDENTITY_CLIENT_CODE, getRequestAuthor( ) );
+            IdentityTaskUpdateStatusResponse identityTaskUpdateStatusResponse = identityService( ).updateIdentityTaskStatus( strTaskCode, request, PROPERTY_IDENTITY_CLIENT_CODE, getRequestAuthor( ) );
 
             if ( identityTaskUpdateStatusResponse.getStatus( ).getHttpCode( ) == 200 )
             {
@@ -242,7 +260,7 @@ public class AttachmentRequestService
     {
         try
         {
-            IdentityTaskGetResponse identityTaskGetResponse = _identityService.getIdentityTask( strTaskCode, PROPERTY_IDENTITY_CLIENT_CODE, getRequestAuthor( ) );
+            IdentityTaskGetResponse identityTaskGetResponse = identityService( ).getIdentityTask( strTaskCode, PROPERTY_IDENTITY_CLIENT_CODE, getRequestAuthor( ) );
 
             if ( identityTaskGetResponse.getStatus( ).getHttpCode( ) == 200 )
             {
@@ -266,11 +284,11 @@ public class AttachmentRequestService
         ServiceContractSearchResponse serviceContractSearchResponse = null;
         try
         {
-            serviceContractSearchResponse = _serviceContractService.getActiveServiceContract( strApplicationCode, PROPERTY_IDENTITY_CLIENT_CODE, getRequestAuthor( ) );
+            serviceContractSearchResponse = serviceContractService( ).getActiveServiceContract( strApplicationCode, PROPERTY_IDENTITY_CLIENT_CODE, getRequestAuthor( ) );
         } 
         catch ( IdentityStoreException e )
         {
-            AppLogService.error( "Error ServiceContract for application {}", e.getMessage( ), strApplicationCode );
+            AppLogService.error( "Error ServiceContract for application {}", strApplicationCode, e );
         }
         
         return serviceContractSearchResponse;
@@ -363,7 +381,7 @@ public class AttachmentRequestService
             JSONParser parser = new JSONParser( );
             
             //FileStore Provider
-            IFileStoreServiceProvider provider = FileStoreService.getInstance( ).getFileStoreServiceProvider( strProvider );
+            IFileStoreServiceProvider provider = CDI.current( ).select( FileStoreService.class ).get( ).getFileStoreServiceProvider( strProvider );
 
             try
             {
@@ -377,7 +395,7 @@ public class AttachmentRequestService
 
             } catch ( Exception e )
             {
-                AppLogService.error( "An error occurred while deleting file by provider {} ", strProvider, e.getMessage( ) );
+                AppLogService.error( "An error occurred while deleting file by provider {} ", strProvider, e );
             }
         }
     }

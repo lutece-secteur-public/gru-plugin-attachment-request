@@ -35,6 +35,7 @@
 package fr.paris.lutece.plugins.attachmentrequest.business;
 
 import fr.paris.lutece.util.sql.DAOUtil;
+import jakarta.enterprise.context.ApplicationScoped;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -45,7 +46,8 @@ import java.time.Instant;
 /**
  * This class provides Data Access methods for AttachmentRequest objects
  */
-public final class AttachmentRequestDAO implements IAttachmentRequestDAO
+@ApplicationScoped
+public class AttachmentRequestDAO implements IAttachmentRequestDAO
 {
     // Constants
     private static final String SQL_QUERY_SELECT    = "SELECT id, id_file, customer_id, client_code, provider_name, date_creation FROM attachment_request WHERE id = ?";
